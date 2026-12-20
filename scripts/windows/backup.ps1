@@ -24,6 +24,13 @@ function Fail([string]$message) {
     Finish 1
 }
 
+# ダイアログのキャンセルや確認で「いいえ」を選んだときはエラーにせず、終了コード 3(何も変更していない)で終える
+function Cancel([string]$message) {
+    Write-Host ""
+    Write-Host $message -ForegroundColor Yellow
+    Finish 3
+}
+
 try {
     $venvPython = Join-Path $projectRoot "$venvName\Scripts\python.exe"
     if (-not (Test-Path $venvPython)) {
@@ -35,7 +42,7 @@ try {
         Add-Type -AssemblyName System.Windows.Forms
         $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
         $dialog.Description = "バックアップ ZIP の保存先フォルダを選んでください(PC 内、USB メモリ、NAS の共有フォルダなど。アプリのフォルダの外)"
-        if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { Fail "保存先が選ばれなかったため中止しました。" }
+        if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { Cancel "保存先が選ばれなかったため中止しました。" }
         $Output = $dialog.SelectedPath
 
         if ((Test-Path ".env") -and -not $IncludeEnv) {

@@ -98,6 +98,23 @@ def test_archive_scripts_wrap_python_cli(script_name: str, parameters: str, comm
 
     assert parameters in script
     assert f'@("-m", "smart_ledger.archive_cli", {command})' in script
+
+
+@pytest.mark.parametrize('name', ['backup', 'restore'])
+def test_archive_launchers_wait_once_and_cancel_is_not_error(name: str) -> None:
+    """待機は PowerShell 側だけで行い（cmd は終了コードを返すだけ）、ダイアログのキャンセルはエラーにしない
+
+    Args:
+        name: backup または restore
+    """
+    launcher = (ROOT / f'{name}.cmd').read_text(encoding='ascii')
+    script = (ROOT / 'scripts' / 'windows' / f'{name}.ps1').read_text(encoding='utf-8-sig')
+
+    assert 'pause' not in launcher
+    assert 'exit /b %errorlevel%' in launcher
+    assert 'function Cancel([string]$message)' in script
+    assert 'Finish 3' in script
+    assert not [line for line in script.splitlines() if 'Fail' in line and '中止' in line]
     assert 'Join-Path $projectRoot "$venvName\\Scripts\\python.exe"' in script
     assert 'System.Windows.Forms' in script
     assert 'uv run' not in script

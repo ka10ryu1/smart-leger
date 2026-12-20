@@ -24,6 +24,13 @@ function Fail([string]$message) {
     Finish 1
 }
 
+# ダイアログのキャンセルや確認で「いいえ」を選んだときはエラーにせず、終了コード 3(何も変更していない)で終える
+function Cancel([string]$message) {
+    Write-Host ""
+    Write-Host $message -ForegroundColor Yellow
+    Finish 3
+}
+
 try {
     $venvPython = Join-Path $projectRoot "$venvName\Scripts\python.exe"
     if (-not (Test-Path $venvPython)) {
@@ -37,7 +44,7 @@ try {
         $dialog = New-Object System.Windows.Forms.OpenFileDialog
         $dialog.Title = "復元する Smart Ledger のバックアップ ZIP を選んでください"
         $dialog.Filter = "Smart Ledger バックアップ (*.zip)|*.zip"
-        if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { Fail "ZIP が選ばれなかったため中止しました。" }
+        if ($dialog.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { Cancel "ZIP が選ばれなかったため中止しました。" }
         $Zip = $dialog.FileName
     }
 
@@ -56,7 +63,7 @@ try {
         $answer = [System.Windows.Forms.MessageBox]::Show($message, "Smart Ledger 復元",
             [System.Windows.Forms.MessageBoxButtons]::YesNo, [System.Windows.Forms.MessageBoxIcon]::Warning,
             [System.Windows.Forms.MessageBoxDefaultButton]::Button2)
-        if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { Fail "復元を中止しました。データは変更していません。" }
+        if ($answer -ne [System.Windows.Forms.DialogResult]::Yes) { Cancel "復元を中止しました。データは変更していません。" }
         $ErrorActionPreference = "Continue"
         & $venvPython @arguments --overwrite
         $exitCode = $LASTEXITCODE
