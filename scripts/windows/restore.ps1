@@ -52,12 +52,14 @@ try {
     $arguments = @("-m", "smart_ledger.archive_cli", "restore", $Zip)
     if ($Overwrite) { $arguments += "--overwrite" }
     $env:PYTHONUTF8 = "1"
-    # 終了コード 3 は既存の正本があり --overwrite が必要(ダイアログで確認してから付けて再実行する)
+    # 終了コード 3 は既存の正本があり --overwrite が必要(何も変更していない)。ダブルクリック時はダイアログで確認してから付けて再実行し、
+    # 引数で実行したときはエラーにせず中止(終了コード 3)で終える(上書きする場合は -Overwrite を付けて実行し直す)
     $ErrorActionPreference = "Continue"
     & $venvPython @arguments
     $exitCode = $LASTEXITCODE
     $ErrorActionPreference = "Stop"
-    if ($exitCode -eq 3 -and $interactive) {
+    if ($exitCode -eq 3 -and -not $interactive) { Cancel "復元を中止しました。データは変更していません。" }
+    if ($exitCode -eq 3) {
         $message = "この PC には既存の正本があります。`n`n" +
             "現在の正本と世代バックアップを pre_restore_YYYYMMDD_HHMMSS フォルダに退避してから、ZIP の内容で置き換えます。続けますか？"
         $answer = [System.Windows.Forms.MessageBox]::Show($message, "Smart Ledger 復元",

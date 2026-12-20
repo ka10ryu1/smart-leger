@@ -120,6 +120,17 @@ def test_archive_launchers_wait_once_and_cancel_is_not_error(name: str) -> None:
     assert 'uv run' not in script
 
 
+def test_restore_without_overwrite_cancels_with_exit_code_3() -> None:
+    """引数で実行して既存の正本があるとき（archive_cli の終了コード 3）は、エラーにせず中止として終了コード 3 で終える"""
+    script = (ROOT / 'scripts' / 'windows' / 'restore.ps1').read_text(encoding='utf-8-sig')
+
+    assert (
+        'if ($exitCode -eq 3 -and -not $interactive) { Cancel "復元を中止しました。データは変更していません。" }'
+        in script
+    )
+    assert script.index('-not $interactive) { Cancel') < script.index('if ($exitCode -ne 0) { Fail')
+
+
 @pytest.mark.skipif(shutil.which('git') is None, reason='git が必要')
 @pytest.mark.parametrize(
     ('path', 'ignored'),
