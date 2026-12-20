@@ -12,7 +12,8 @@ from typing import Callable
 import pytest
 
 from smart_ledger.services import zip_archive
-from smart_ledger.services.zip_archive import ArchiveError, create_backup, load_config_isolated
+from smart_ledger.services.zip_archive import ArchiveError, create_backup, file_sha256, load_config_isolated
+from smart_ledger.services.zip_restore import restore_archive
 from tests.conftest import ArchivePc
 
 pytestmark = pytest.mark.usefixtures('no_repo_ledger')  # 実データの正本を置き換えない
@@ -30,6 +31,47 @@ def backup(pc: ArchivePc, output: Path, include_env: bool = False) -> zip_archiv
     """
     config = load_config_isolated(pc.root / '.env')
     return create_backup(config, output, pc.root, include_env=include_env, now=NOW)
+
+
+def test_backup_and_restore_round_trip_keeps_content_and_hashes(
+    make_pc: Callable[..., ArchivePc], tmp_path: Path
+) -> None:
+    """ZIP の manifest に論理パスとハッシュだけを記録し、別の PC に復元すると正本と世代が同じ内容になる
+
+    Args:
+        make_pc: 一時 PC を作る関数
+        tmp_path: 出力先を作る一時ディレクトリ
+    """
+    old = make_pc('old')
+    (old.root / '.env').write_text('TYPESAFE_API_KEY=dummy-secret-key\n', encoding='utf-8')
+    output = tmp_path / 'usb'
+    output.mkdir()
+    result = backup(old, output)
+
+    assert result.path == output / 'smart-ledger-backup_20261220_103000.zip'
+    assert sorted(path.name for path in output.iterdir()) == [result.path.name]  # .partial は残らない
+    generations = sorted(old.backup_dir.iterdir())
+    with zipfile.ZipFile(result.path) as zf:
+        manifest_text = zf.read('manifest.json').decode('utf-8')
+        names = sorted(zf.namelist())
+
+    manifest = json.loads(manifest_text)
+    assert names == sorted(['manifest.json', 'household.xlsx', *(f'backup/{path.name}' for path in generations)])
+    assert manifest['app'] == 'smart-ledger'
+    assert manifest['format_version'] == 1
+    assert manifest['excel_stem'] == 'household'
+    hashes = {item['path']: item['sha256'] for item in manifest['files']}
+    assert hashes['household.xlsx'] == file_sha256(old.excel_path)
+    assert str(tmp_path) not in manifest_text  # 旧 PC の絶対パス(ユーザー名を含む)を残さない
+    assert 'dummy-secret-key' not in ' '.join(result.notes)
+
+    new = make_pc('new', memo=None)
+    restored = restore_archive(result.path, new.root, now=NOW)
+
+    assert restored.path == new.excel_path
+    assert file_sha256(new.excel_path) == file_sha256(old.excel_path)
+    assert [file_sha256(path) for path in sorted(new.backup_dir.iterdir())] == [file_sha256(p) for p in generations]
+    assert [path.name for path in sorted(new.backup_dir.iterdir())] == [path.name for path in generations]
 
 
 @pytest.mark.parametrize('include_env', [False, True])

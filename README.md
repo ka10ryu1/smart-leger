@@ -325,6 +325,52 @@ Dropbox/SmartLedger/
 - Dropbox 側の `backup/` もローカルと同じ世代数(既定 20、`BACKUP_GENERATIONS`)だけ残し、古いものは削除します
 - Dropbox 側は閲覧・バックアップ用途です。Dropbox 側での編集は Smart Ledger に反映されません(正本は常に `data/household.xlsx`)
 
+## 別の PC への引っ越し・復旧(ZIP バックアップ)
+
+PC の買い替え(Windows 10 → 11 など)や故障に備えて、正本 `household.xlsx` と世代バックアップ `backup/` を 1 つの ZIP にまとめ、別の PC に戻せます。
+Dropbox やクラウドサービスは使いません。ソースコードと依存パッケージは GitHub と `uv.lock` から作り直すので ZIP には入れません(仮想環境・ログ・staging も入れません)。
+
+### 手順
+
+1. **旧 PC**: Smart Ledger のウィンドウと、正本を開いている Excel を閉じてから `backup.cmd` をダブルクリックし、ZIP の保存先フォルダ(PC 内、USB メモリ、NAS の共有フォルダなど。アプリのフォルダの外)を選ぶ。`.env`(API キーなどの設定)も含めるかを聞かれるので、引き継ぎたい場合だけ「はい」を選ぶ
+2. 作成された `smart-ledger-backup_YYYYMMDD_HHMMSS.zip` を USB メモリや NAS で新 PC に移す
+3. **新 PC**: [Windows でのセットアップ](#windows-でのセットアップ) の 1〜2 のとおりリポジトリを取得して `setup.cmd` を実行する
+4. **新 PC**: `restore.cmd` をダブルクリックし、ZIP を選ぶ。新 PC にすでに正本がある場合は置き換えてよいかを確認する
+5. **新 PC**: `start.cmd` で起動し、明細やルールが戻っていることを確認する
+
+PowerShell からは引数で指定でき、このときダイアログは出ません。
+
+```powershell
+# 旧 PC(.env も含める場合は -IncludeEnv を付ける)
+.\backup.cmd -Output D:\SmartLedgerBackup
+
+# 新 PC(既存の正本を置き換える場合は -Overwrite を付ける)
+.\restore.cmd -Zip D:\SmartLedgerBackup\smart-ledger-backup_20261220_103000.zip
+```
+
+### 注意点
+
+- **実行前にアプリと Excel を終了してください**。復元は、アプリの起動中(環境変数と `.env` の両方のポートを確認)や正本を Excel で開いているときは中断します。バックアップは、アプリの起動中でも警告して続けます(最後に保存された正本を使います)が、Excel で開いているときは中断します
+- **ZIP は暗号化されていません**。家計簿のデータ(含めた場合は API キーも)が入るので、安全な場所に保管し、不要になったら削除してください。ハッシュは破損の検出用で、改ざんを防ぐものではありません。自分で作って保管した ZIP だけを復元してください
+- ZIP は一時フォルダで作成・検証してから保存先に書き出します。途中で失敗しても書きかけの `.partial` は消し、完成品の名前では残りません
+- 未コミット・未送信(push していない)のコードの変更があると注意を表示します(新 PC は GitHub から取得したコードを使うため)。コマンドが push や checkout をすることはありません
+- 復元は ZIP の中身(アプリ識別子・形式・ハッシュ、不正なパスやリンクが無いこと)と正本のシートを確かめてから行います。コードのバージョン(コミット)が違う・確認できない場合は警告だけで続けます
+- 新 PC に正本・世代バックアップがあった場合は、置き換える前に正本と同じフォルダの `pre_restore_YYYYMMDD_HHMMSS/`(既定では `data/` の下)にコピーして残します。既存の世代は消さず、ZIP の世代を追加します(同じ名前で同じ内容なら省略、内容が違えば `_01` などの連番を付けます。正本名が違う場合は、命名規則に合う世代を新 PC の正本名に合わせます)
+- 復元中は世代の自動削除をしません。次に正本を保存したときに、`BACKUP_GENERATIONS`(既定 20)を超えた古い世代が削除されます。旧 PC の世代をすべて残したい場合は、復元後に `.env` の `BACKUP_GENERATIONS` を一時的に増やしてください(`pre_restore_*` に退避した世代は削除されません)
+- 途中で失敗した場合は、追加した世代・`.env.restored`・書き換えた `.env` を元に戻し、正本も元のままにします
+- `.env` の扱い:
+  - 新 PC の `.env` が無い、または `setup.cmd` が作ったままの未編集の雛形なら、`.env.example` をもとに ZIP 内の `.env` から `TYPESAFE_API_KEY` / `TYPESAFE_MODEL` / `CLASSIFICATION_CONFIDENCE_THRESHOLD` / `BACKUP_GENERATIONS` / `FLASK_SECRET_KEY` / `SMART_LEDGER_PORT` / `SMART_LEDGER_LAN` だけを取り込みます
+  - `SMART_LEDGER_EXCEL_PATH` / `SMART_LEDGER_LAN_ADDRESS` / `DROPBOX_SMART_LEDGER_PATH`(PC 固有)、`FLASK_DEBUG`、`TYPESAFE_BASE_URL` と未知のキーは取り込まず、キー名だけを表示して ZIP 内の `.env` を `.env.restored` に保存します。Dropbox へのコピーを使う場合や LAN の IP アドレスを指定していた場合は、新 PC の `.env` で設定し直してください
+  - 新 PC の `.env` を編集済みの場合は変更せず、ZIP 内の `.env` を `.env.restored` に保存して、値が異なるキー名だけを表示します。必要な設定は手で移してください
+  - `.env.restored` がすでにあれば `.env.restored.1` などの別名にします。`.env.*` は Git 管理外です(`.env.example` を除く)。設定の値は画面やログに出しません
+  - ZIP に `.env` を含めなかった場合は、[3. .env を設定](#3-env-を設定) のとおり新 PC で設定してください
+- 正本の場所は新 PC の設定(環境変数、`.env`、既定値の順)で決まります。旧 PC の絶対パスは使わず、保存先のフォルダが無い場合は中断します(空の正本は作りません)
+
+### NAS を使う場合(任意)
+
+NAS は ZIP の保管先・引っ越しの経由先として使えます。保存先の選択で NAS の共有フォルダ(`\\nas\share\SmartLedger` など、エクスプローラーで開ける SMB 共有)を選ぶだけで、NAS 専用の設定やアプリは不要です。
+正本の Excel は各 PC のローカルディスクに置いたまま使います(NAS 上の正本を複数の PC で同時に編集する使い方はしません)。NAS が使えない場合も PC 内や USB メモリに保存できます。
+
 ## ディレクトリ構成
 
 ```
@@ -333,11 +379,13 @@ smart-ledger/
 ├─ pyproject.toml / uv.lock   # 依存関係の定義と再現可能なロック
 ├─ .python-version            # uv が使用する Python バージョン
 ├─ setup.cmd / start.cmd      # Windows で利用者が実行するセットアップ・起動ランチャー
+├─ backup.cmd / restore.cmd  # 引っ越し・復旧用の ZIP バックアップ／復元ランチャー
 ├─ scripts/windows/           # ランチャーから呼び出す内部 PowerShell 実装
 ├─ .env.example               # 設定テンプレート(.env は Git 管理外)
 ├─ smart_ledger/
 │  ├─ __init__.py             # create_app
 │  ├─ config.py               # .env / 環境変数の読み込み
+│  ├─ archive_cli.py          # ZIP バックアップ／復元のコマンド(backup.cmd / restore.cmd が呼ぶ)
 │  ├─ models.py               # Transaction / MerchantRule / Category / ImportRecord / Allocation
 │  ├─ routes/                 # Flask ルーティング(画面ごとのモジュール。Blueprint は 1 つ)
 │  │  ├─ common.py            # Blueprint・フィルタ・CSRF 対策・エラー画面・共通ヘルパー
@@ -363,6 +411,9 @@ smart-ledger/
 │  │  ├─ allocations.py       # 内訳の検証と前回の内訳の複写
 │  │  ├─ excel_repository.py  # household.xlsx の読み書き(atomic 保存)
 │  │  ├─ backup.py            # 世代バックアップ・Dropbox コピー
+│  │  ├─ zip_archive.py       # ZIP バックアップの作成と ZIP の検証・展開
+│  │  ├─ zip_restore.py       # ZIP からの復元(.env の許可キーの取り込み・退避・失敗時の巻き戻し)
+│  │  ├─ runtime_guard.py     # 起動中の確認(bind と /health)・Excel のロック確認
 │  │  └─ lan_access.py        # LAN 接続の PIN(照合・総当たり対策)・LAN の IP・QR コード
 │  └─ templates/              # Jinja2 テンプレート
 ├─ static/                    # CSS / JS
@@ -397,6 +448,7 @@ uv run --locked pytest -q
 - 別カードの同一明細を重複扱いしないこと、外部 URL への戻り先と別サイトからの POST の拒否
 - カテゴリ管理(追加・名称変更の明細 / ルール / 内訳への伝播・並び替え・使用中と「その他」の削除ガード)
 - ログのカード番号 / Bearer マスク、Excel セルの日付表現(`2026/8/1` 等)、空行挿入ツール
+- 引っ越し・復旧用 ZIP の往復(内容・ハッシュ)、不正な ZIP(不正パス・リンク・重複・大文字小文字の衝突・予約名・展開上限・破損・別アプリ・形式違い)の拒否、`.env` の取り込み(未作成・雛形・編集済み・ZIP に無い・`.env.restored` の別名)と値を表示しないこと、起動中(環境変数と `.env` の別ポート)・Excel のロック時の中断、途中失敗時の巻き戻し
 - スマホからの LAN 接続(localhost は PIN 不要、それ以外は PIN 入力画面へ、5 回続けての間違いで PIN の作り直しと一時停止、「スマホで開く」画面は localhost だけ、LAN モードと FLASK_DEBUG の併用拒否、Host ヘッダーの制限)
 
 ### 実 API を使うライブテスト
@@ -440,7 +492,7 @@ uv run --locked python tools\insert_block_blank_lines.py smart_ledger tests tool
 
 次のものは `.gitignore` で除外されており、コミットされません。
 
-- `.env`(API キー)
+- `.env`(API キー)と `.env.*`(復元時の `.env.restored` など。`.env.example` は除く)
 - `.venv/`、`.venv-windows/`
 - `data/`(household.xlsx、バックアップ、staging)
 - `logs/`

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -9,7 +11,15 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize(('launcher_name', 'script_name'), [('setup.cmd', 'setup.ps1'), ('start.cmd', 'start.ps1')])
+@pytest.mark.parametrize(
+    ('launcher_name', 'script_name'),
+    [
+        ('setup.cmd', 'setup.ps1'),
+        ('start.cmd', 'start.ps1'),
+        ('backup.cmd', 'backup.ps1'),
+        ('restore.cmd', 'restore.ps1'),
+    ],
+)
 def test_windows_launcher_targets_internal_powershell(launcher_name: str, script_name: str) -> None:
     """ルートの cmd だけを入口にし、参照先の PowerShell 実装が存在する
 
@@ -63,3 +73,60 @@ def test_unc_folder_uses_separate_windows_venv() -> None:
 
     assert '$env:UV_PROJECT_ENVIRONMENT = Join-Path $projectRoot $venvName' in scripts['setup.ps1']
     assert '.venv-windows/' in (ROOT / '.gitignore').read_text(encoding='utf-8').splitlines()
+
+
+@pytest.mark.parametrize(
+    ('script_name', 'parameters', 'command'),
+    [
+        (
+            'backup.ps1',
+            'param([string]$Output, [switch]$IncludeEnv, [switch]$NoPause)',
+            '"backup", "--output", $Output',
+        ),
+        ('restore.ps1', 'param([string]$Zip, [switch]$Overwrite, [switch]$NoPause)', '"restore", $Zip'),
+    ],
+)
+def test_archive_scripts_wrap_python_cli(script_name: str, parameters: str, command: str) -> None:
+    """バックアップ／復元は同期済み仮想環境の Python で archive_cli を呼ぶ薄いラッパーで、引数を渡せば対話しない
+
+    Args:
+        script_name: 内部 PowerShell スクリプトの名前
+        parameters: 非対話実行に使う引数の宣言
+        command: archive_cli に渡すサブコマンドと引数
+    """
+    script = (ROOT / 'scripts' / 'windows' / script_name).read_text(encoding='utf-8-sig')
+
+    assert parameters in script
+    assert f'@("-m", "smart_ledger.archive_cli", {command})' in script
+    assert 'Join-Path $projectRoot "$venvName\\Scripts\\python.exe"' in script
+    assert 'System.Windows.Forms' in script
+    assert 'uv run' not in script
+
+
+@pytest.mark.skipif(shutil.which('git') is None, reason='git が必要')
+@pytest.mark.parametrize(
+    ('path', 'ignored'),
+    [
+        ('.env', True),
+        ('.env.restored', True),
+        ('.env.restored.1', True),
+        ('.env.restore-tmp', True),
+        ('data/pre_restore_20260101_000000/.env', True),
+        ('data/pre_restore_20260101_000000/household.xlsx', True),
+        ('.env.example', False),
+    ],
+)
+def test_restored_env_files_are_ignored_but_example_is_not(path: str, ignored: bool) -> None:
+    """復元で作る .env.restored・その別名・退避ファイルは Git 管理外で、.env.example は管理対象のまま
+
+    Args:
+        path: リポジトリ内の相対パス
+        ignored: 無視されるべきか
+    """
+    result = subprocess.run(
+        ['git', '-C', str(ROOT), 'check-ignore', '--no-index', '-q', path], capture_output=True, check=False
+    )
+    if result.returncode not in (0, 1):  # UNC 上の safe.directory など、git がリポジトリとして扱えない環境
+        pytest.skip(f'git check-ignore を実行できません: returncode={result.returncode}')
+
+    assert (result.returncode == 0) is ignored

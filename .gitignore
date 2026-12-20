@@ -219,6 +219,9 @@ __marimo__/
 
 # ---- Smart Ledger ----
 .env
+# 復元時の .env.restored・その別名・退避ファイルなど(雛形の .env.example だけは管理する)
+.env.*
+!.env.example
 .venv/
 .venv-windows/
 venv/
