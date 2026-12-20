@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -54,6 +55,19 @@ ARCHIVED_ENV = '\n'.join(
         'UNKNOWN_SETTING=1',
     ]
 )
+
+
+def fake_generation(label: str) -> bytes:
+    """世代バックアップの代わりに置く、ZIP 形式として完結した小さなファイルの中身を返す（Excel としては読まない）
+
+    Args:
+        label: 中身を区別するための文字列
+    """
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as zf:
+        zf.writestr('label.txt', label)
+
+    return buffer.getvalue()
 
 
 def build_zip(path: Path, entries: list[tuple[str | zipfile.ZipInfo, bytes]], manifest: dict | None = None) -> Path:
@@ -375,7 +389,8 @@ def test_restore_requires_overwrite_and_keeps_existing_data(make_pc: Callable[..
     """
     old = make_pc('old', memo='旧 PC')
     old_generation = next(old.backup_dir.iterdir())
-    (old.backup_dir / 'household_20250101_000000.xlsx').write_bytes(b'old pc generation')
+    old_pc_generation = fake_generation('old pc generation')
+    (old.backup_dir / 'household_20250101_000000.xlsx').write_bytes(old_pc_generation)
     archive = backup_of(old, tmp_path / 'usb')  # 環境変数で有効な正本が旧 PC のうちに作る
     new = make_pc('new', memo='新 PC')
     shutil.copy2(old_generation, new.backup_dir / old_generation.name)  # 同名・同じ内容
@@ -395,7 +410,7 @@ def test_restore_requires_overwrite_and_keeps_existing_data(make_pc: Callable[..
     previous = {name: digest for name, digest in before.items() if name.startswith('data/backup/')}
     assert {f'data/backup/{path.name}': file_sha256(path) for path in (retreat / 'backup').iterdir()} == previous
     assert clash.read_bytes() == b'new pc generation'
-    assert (new.backup_dir / 'household_20250101_000000_01.xlsx').read_bytes() == b'old pc generation'
+    assert (new.backup_dir / 'household_20250101_000000_01.xlsx').read_bytes() == old_pc_generation
     assert any('同じ内容のため省略 1 件' in note for note in result.notes)
     for name, digest in previous.items():  # 新しい PC にあった世代は消えず内容も変わらない
         assert file_sha256(new.root / name) == digest
@@ -409,8 +424,8 @@ def test_restore_renames_generations_to_custom_ledger_name(make_pc: Callable[...
         tmp_path: 出力先の一時ディレクトリ
     """
     old = make_pc('old')
-    (old.backup_dir / 'household_20260101_000000_123456_02.xlsx').write_bytes(b'gen')
-    (old.backup_dir / 'memo.xlsx').write_bytes(b'memo')
+    (old.backup_dir / 'household_20260101_000000_123456_02.xlsx').write_bytes(fake_generation('gen'))
+    (old.backup_dir / 'memo.xlsx').write_bytes(fake_generation('memo'))
     archive = backup_of(old, tmp_path / 'usb')
     new = make_pc('new', excel_name='kakeibo.xlsx', memo=None)
 
