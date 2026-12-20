@@ -61,7 +61,16 @@ def create_generation_backup(source: Path, backup_dir: Path, keep: int = 20) -> 
 
     backup_dir.mkdir(parents=True, exist_ok=True)
     dest = backup_destination(source, backup_dir)
-    shutil.copy2(source, dest)
+    # 一時名に書いてから改名し、書きかけの世代が正式名で見えないようにする（ZIP バックアップが同時に読んでも完全な世代だけを拾う）。
+    # dest は backup_destination が返す未使用の名前なので、Windows でも rename で足りる
+    tmp = dest.with_name(f'{dest.name}.tmp')
+    try:
+        shutil.copy2(source, tmp)
+        tmp.rename(dest)
+    except OSError:
+        tmp.unlink(missing_ok=True)
+        raise
+
     prune_backups(backup_dir, source.stem, source.suffix, keep)
     logger.info('generation backup created: file=%s', dest.name)
     return dest
