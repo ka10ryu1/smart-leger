@@ -184,6 +184,33 @@ def test_backup_skips_symlinks_in_backup_folder(make_pc: Callable[..., ArchivePc
     assert any('link.xlsx(リンク)' in note for note in result.notes)
 
 
+def test_backup_skips_incomplete_generations(make_pc: Callable[..., ArchivePc], tmp_path: Path) -> None:
+    """書きかけ（ZIP 形式として完結していない）の世代と .xlsx 以外のファイルは含めずに警告し、正常な世代は含める
+
+    Args:
+        make_pc: 一時 PC を作る関数
+        tmp_path: 出力先を作る一時ディレクトリ
+    """
+    pc = make_pc('old')
+    good = sorted(pc.backup_dir.glob('*.xlsx'))
+    assert good
+
+    (pc.backup_dir / 'household_20990101_000000.xlsx').write_bytes(good[0].read_bytes()[:100])
+    (pc.backup_dir / 'household_20990101_000001.xlsx.tmp').write_bytes(good[0].read_bytes())
+    output = tmp_path / 'usb'
+    output.mkdir()
+    result = backup(pc, output)
+    with zipfile.ZipFile(result.path) as zf:
+        names = zf.namelist()
+
+    assert 'backup/household_20990101_000000.xlsx' not in names
+    assert 'backup/household_20990101_000001.xlsx.tmp' not in names
+    assert all(f'backup/{path.name}' in names for path in good)
+    assert any('household_20990101_000000.xlsx(壊れている)' in note for note in result.notes)
+    assert any('household_20990101_000001.xlsx.tmp' in note for note in result.notes)
+    assert any(f'世代バックアップ {len(good)} 件' in note for note in result.notes)
+
+
 def test_backup_reports_uncommitted_changes(
     make_pc: Callable[..., ArchivePc], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

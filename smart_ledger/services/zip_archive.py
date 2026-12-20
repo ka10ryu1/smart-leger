@@ -479,7 +479,7 @@ def collect_backups(backup_dir: Path) -> tuple[list[Path], list[str]]:
             continue
 
         name_ok = entry_problem(f'{ARCHIVE_BACKUP_DIR}/{entry.name}') is None and not entry.name.startswith('~')
-        if not entry.is_file() or not name_ok:
+        if not entry.is_file() or not name_ok or entry.suffix.lower() != '.xlsx':
             skipped.append(entry.name)
             continue
 
@@ -615,9 +615,16 @@ def create_backup(
             copy = work / 'files' / name
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, copy)
+            # 世代は ZIP 形式として完結しているかだけを見る（以前の版が直接書いた書きかけの世代などを含めない）
+            if name.startswith(f'{ARCHIVE_BACKUP_DIR}/') and not zipfile.is_zipfile(copy):
+                copy.unlink()
+                skipped.append(f'{source.name}(壊れている)')
+                continue
+
             files.append({'path': name, 'size': copy.stat().st_size, 'sha256': file_sha256(copy)})
 
         data = validate_ledger(work / 'files' / ARCHIVE_EXCEL)
+        generations = sum(item['path'].startswith(f'{ARCHIVE_BACKUP_DIR}/') for item in files)
         manifest = {
             'app': APP_ID,
             'format_version': ARCHIVE_FORMAT_VERSION,
@@ -636,7 +643,7 @@ def create_backup(
         dest = write_output(work_zip, output_dir, now)
 
     logger.info('archive backup created: files=%d env=%s', len(files), include_env)
-    notes = [f'正本の内容: {ledger_summary(data)}、世代バックアップ {len(backups)} 件']
+    notes = [f'正本の内容: {ledger_summary(data)}、世代バックアップ {generations} 件']
     notes.extend(backup_notes(states, skipped, clean, include_env, env_file.is_file()))
     leftover = leftover_work_note(Path(work_name))
     if leftover:
