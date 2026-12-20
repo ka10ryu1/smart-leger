@@ -909,3 +909,30 @@ def test_cli_exit_codes(make_pc: Callable[..., ArchivePc], tmp_path: Path, capsy
     assert main(['restore', str(archive), '--overwrite'], new.root) == 0
     assert main(['restore', str(tmp_path / 'missing.zip')], new.root) == 1
     assert 'エラー: ZIP を開けません' in capsys.readouterr().out
+
+
+def test_plan_env_does_not_import_multiline_values(tmp_path: Path) -> None:
+    """引用符で囲んだ複数行の値は取り込まず .env.restored に残し、途中の行をキーと読み違えない
+
+    Args:
+        tmp_path: .env.example を置く一時ディレクトリ
+    """
+    example = tmp_path / '.env.example'
+    shutil.copyfile(PROJECT_ROOT / '.env.example', example)
+    archived = '\n'.join(
+        [
+            'TYPESAFE_API_KEY=dummy-secret-key',
+            'FLASK_SECRET_KEY="dummy-session-',
+            'SMART_LEDGER_PORT=6000"',
+        ]
+    )
+
+    env_text, keep_restored, notes = plan_env(tmp_path / '.env', example, archived)
+
+    assert env_text is not None
+    lines = env_text.splitlines()
+    assert 'TYPESAFE_API_KEY=dummy-secret-key' in lines
+    assert not [line for line in lines if line.startswith(('FLASK_SECRET_KEY=', 'SMART_LEDGER_PORT=6000'))]
+    assert keep_restored is True
+    assert any('値が複数行のため取り込まなかったキー: FLASK_SECRET_KEY(' in note for note in notes)
+    assert not [note for note in notes if 'dummy-' in note or 'SMART_LEDGER_PORT' in note]

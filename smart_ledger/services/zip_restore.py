@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import io
 import logging
 import os
 import re
@@ -21,6 +22,8 @@ import shutil
 import tempfile
 from datetime import datetime
 from pathlib import Path
+
+from dotenv import dotenv_values
 
 from ..config import PROJECT_ROOT
 from ..constants import ARCHIVE_BACKUP_DIR, ARCHIVE_ENV, ARCHIVE_EXCEL, ENV_RESTORE_KEYS
@@ -111,7 +114,11 @@ def plan_env(env_file: Path, example_file: Path, archived: str) -> tuple[str | N
     if not example_file.is_file():
         raise ArchiveError('.env.example がありません。GitHub から取得したアプリのフォルダで実行してください。')
 
-    archived_values = parse_env(archived)
+    # 有効なキーはアプリと同じ python-dotenv の解釈で決める（複数行の値の途中の行をキーと読み違えない）
+    parsed = dotenv_values(stream=io.StringIO(archived))
+    archived_values = {key: value for key, value in parse_env(archived).items() if key in parsed}
+    # 引用符で囲んだ複数行の値は 1 行ずつ写すと壊れるので取り込まず、.env.restored から手で移してもらう
+    multiline = sorted(key for key, value in parsed.items() if key in archived_values and '\n' in (value or ''))
     template = example_file.read_bytes()
     current = env_file.read_bytes() if env_file.is_file() else None
     notes: list[str] = []
@@ -136,7 +143,8 @@ def plan_env(env_file: Path, example_file: Path, archived: str) -> tuple[str | N
 
     template_text = template.decode('utf-8-sig')
     template_values = parse_env(template_text)
-    imported = sorted(key for key in archived_values if key in ENV_RESTORE_KEYS)
+    importable = {key: value for key, value in archived_values.items() if key not in multiline}
+    imported = sorted(key for key in importable if key in ENV_RESTORE_KEYS)
     # 雛形と同じ値（FLASK_DEBUG=0 や空の DROPBOX_SMART_LEDGER_PATH など）は失われる設定が無いので数えない
     skipped = sorted(
         key
@@ -150,9 +158,14 @@ def plan_env(env_file: Path, example_file: Path, archived: str) -> tuple[str | N
             '(PC 固有・開発用・送信先の設定と未知のキーは、新しい PC の設定を使います)'
         )
 
-    merged = merge_env(template_text, archived_values)
+    if multiline:
+        notes.append(
+            f'値が複数行のため取り込まなかったキー: {", ".join(multiline)}(.env.restored から手で移してください)'
+        )
+
+    merged = merge_env(template_text, importable)
     changed = current is None or merged != template_text
-    return (merged if changed else None), bool(skipped), notes
+    return (merged if changed else None), bool(skipped or multiline), notes
 
 
 def ensure_ready(ports: list[int], excel_path: Path) -> None:
