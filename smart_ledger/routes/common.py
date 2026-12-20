@@ -12,7 +12,7 @@ from werkzeug.exceptions import SecurityError
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 from ..config import Config
-from ..constants import BANK_CSV_TARGETS, KIND_LABELS, SOURCE_LABELS, UNCLASSIFIED_LABEL
+from ..constants import APP_ID, BANK_CSV_TARGETS, KIND_LABELS, SOURCE_LABELS, UNCLASSIFIED_LABEL
 from ..models import LedgerData, Transaction, now_iso
 from ..services.aggregation import month_label
 from ..services.backup import DropboxBackup
@@ -235,4 +235,4 @@ def save_and_redirect[T](
 @bp.route('/health')
 def health() -> dict[str, str]:
     """起動確認用エンドポイント（Flask が JSON にする。app は app.py の二重起動判定が照合する識別子）"""
-    return {'status': 'ok', 'app': 'smart-ledger', 'time': now_iso()}
+    return {'status': 'ok', 'app': APP_ID, 'time': now_iso()}
