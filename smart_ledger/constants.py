@@ -128,3 +128,12 @@ MONTH_PATTERN = re.compile(r'^\d{4}-(0[1-9]|1[0-2])$')
 # 明細一覧の確信度の絞り込み: 半角の 0〜1 で小数 2 桁まで（フォームの step=0.01 に合わせ、全角・指数表記・3 桁以上は弾く）
 CONFIDENCE_FILTER_PATTERN = re.compile(r'^(?:[01]|0?\.[0-9]{1,2}|1\.0{1,2})$')
 YEAR_PATTERN = re.compile(r'^\d{4}$')  # \d は isdecimal と同じ Unicode Nd なので全角数字も通る（int() できる）
+
+# ------------------------------------------------------- 引っ越し・復旧用 ZIP
+APP_ID = 'smart-ledger'  # /health と ZIP の manifest に入れるアプリ識別子（二重起動の確認と復元時の照合に使う）
+ARCHIVE_FORMAT_VERSION = 1  # ZIP の構成を変えたら上げる（復元は一致する形式だけを受け付ける）
+# ZIP 内の論理パス（正本は元の名前に関係なく household.xlsx、世代バックアップは backup/<ファイル名>）
+ARCHIVE_MANIFEST = 'manifest.json'
+ARCHIVE_EXCEL = 'household.xlsx'
+ARCHIVE_ENV = '.env'
+ARCHIVE_BACKUP_DIR = 'backup'

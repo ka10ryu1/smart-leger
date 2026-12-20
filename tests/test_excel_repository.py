@@ -85,6 +85,7 @@ def test_save_creates_generation_backup_and_no_temp_left(repo: ExcelRepository) 
     repo.save(data)
     assert len(list(repo.backup_dir.glob('household_*.xlsx'))) == 2
     assert not list(repo.excel_path.parent.glob('~*.tmp.xlsx'))
+    assert not list(repo.backup_dir.glob('*.tmp'))
 
 
 def test_backup_pruning(tmp_path: Path) -> None:

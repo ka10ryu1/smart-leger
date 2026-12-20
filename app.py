@@ -19,87 +19,14 @@ bind できず Smart Ledger とも確認できない場合（別のプログラ�
 from __future__ import annotations
 
 import argparse
-import http.client
-import json
 import os
-import socket
 import sys
 import threading
-import urllib.error
-import urllib.request
 import webbrowser
 
 from smart_ledger import create_app
 from smart_ledger.config import load_config
-
-
-def port_is_free(host: str, port: int) -> bool:
-    """werkzeug のサーバーがそのアドレスに bind できるか（待ち受け中のサーバーが無いか）を確かめる
-
-    接続を試す方法だと、環境によって空きポートへの接続が「接続拒否」ではなくタイムアウトになり
-    使用中と誤判定するため、bind の成否で判断する。ソケットオプションは OS で分ける。
-    Windows 以外では werkzeug と同じく SO_REUSEADDR を付ける（停止直後の TIME_WAIT が残っていても werkzeug は
-    bind できるので空きと判定する。待ち受け中のソケットがあれば SO_REUSEADDR 付きでも失敗する）。
-    Windows では werkzeug と違って付けない（付けると待ち受け中のサーバーがいても bind が成功して
-    二重起動を検出できない。Windows は TIME_WAIT だけなら素の bind が成功するので付けなくても再起動できる）
-
-    Args:
-        host: bind するアドレス（Windows では 127.0.0.1 と 0.0.0.0 が別アドレス扱いで互いに衝突せず、
-            ホストが違うと待ち受け中でも空きと判定されるため、main は両方を確かめる）
-        port: ポート番号
-
-    Returns:
-        True: 空いている / False: 何かが待ち受け中（または bind 権限が無い）
-    """
-    try:
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-            if os.name != 'nt':
-                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-
-            sock.bind((host, port))
-    except OSError:
-        return False
-
-    return True
-
-
-def running_instance(url: str, timeout: float = 2.0, app_id: str = 'smart-ledger') -> bool | None:
-    """そのポートで応答しているのが Smart Ledger かどうかを /health の app 識別子で確かめる
-
-    Args:
-        url: 'http://127.0.0.1:5000' のようなベース URL
-        timeout: 接続タイムアウト秒
-        app_id: /health が返す app の値（routes.common.health と一致させる）
-
-    Returns:
-        True: Smart Ledger が応答した /
-        False: 接続は拒否されないが Smart Ledger と確認できない（別のプログラムが応答した、または timeout 内に応答が無い）/
-        None: 接続が拒否された（誰も待ち受けていない）。空きポートへの接続がタイムアウトになる環境では
-        空きでも False になるので、空きかどうかの判定には port_is_free を先に使う
-    """
-    try:
-        with urllib.request.urlopen(f'{url}/health', timeout=timeout) as response:
-            body = response.read().decode('utf-8', errors='replace')
-    except urllib.error.HTTPError:
-        return False  # 応答はあるが /health が無い → 別のプログラム
-    except http.client.HTTPException:
-        return False  # HTTP として解釈できない応答 → 別のプログラム
-    except urllib.error.URLError as exc:
-        if isinstance(exc.reason, ConnectionRefusedError):
-            return None  # 接続拒否 → ポートは空き
-
-        return False  # 接続段階のタイムアウトなど → 空きとは判断しない
-    except ConnectionRefusedError:
-        return None
-    except OSError:
-        return False  # 接続後の読み取りタイムアウトなど → 何かが待ち受けているので空きとは判断しない
-
-    try:
-        payload = json.loads(body)
-    except ValueError:
-        return False  # JSON でない応答 → 別のプログラム
-
-    return isinstance(payload, dict) and payload.get('app') == app_id
+from smart_ledger.services.runtime_guard import port_is_free, running_instance
 
 
 def main(browser_delay_seconds: float = 1.2) -> int:
