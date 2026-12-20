@@ -137,3 +137,15 @@ ARCHIVE_MANIFEST = 'manifest.json'
 ARCHIVE_EXCEL = 'household.xlsx'
 ARCHIVE_ENV = '.env'
 ARCHIVE_BACKUP_DIR = 'backup'
+# 復元時に .env が未作成・未編集の雛形なら ZIP 内の .env から取り込むキー（許可リスト）。
+# PC 固有の SMART_LEDGER_EXCEL_PATH / SMART_LEDGER_LAN_ADDRESS / DROPBOX_SMART_LEDGER_PATH、開発用の FLASK_DEBUG、
+# API キーの送信先を変える TYPESAFE_BASE_URL と未知のキーは取り込まない（雛形と値が違えばキー名だけを表示し .env.restored に退避する）
+ENV_RESTORE_KEYS: tuple[str, ...] = (
+    'TYPESAFE_API_KEY',
+    'TYPESAFE_MODEL',
+    'CLASSIFICATION_CONFIDENCE_THRESHOLD',
+    'BACKUP_GENERATIONS',
+    'FLASK_SECRET_KEY',
+    'SMART_LEDGER_PORT',
+    'SMART_LEDGER_LAN',
+)
